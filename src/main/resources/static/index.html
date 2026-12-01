@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>게시판</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, "Pretendard", "Apple SD Gothic Neo", sans-serif;
+      max-width: 760px; margin: 0 auto; padding: 32px 16px;
+      background: #f6f7f9; color: #222;
+    }
+    h1 { margin: 0 0 24px; }
+    .card {
+      background: #fff; border-radius: 12px; padding: 20px;
+      box-shadow: 0 1px 4px rgba(0,0,0,.06); margin-bottom: 16px;
+    }
+    form label { display: block; font-size: 14px; font-weight: 600; margin: 12px 0 6px; }
+    input[type=text], textarea {
+      width: 100%; padding: 10px 12px; border: 1px solid #ddd; border-radius: 8px; font: inherit;
+    }
+    textarea { min-height: 100px; resize: vertical; }
+    #preview { max-width: 200px; margin-top: 8px; border-radius: 8px; display: none; }
+    .actions { display: flex; gap: 8px; margin-top: 16px; }
+    button {
+      padding: 8px 16px; border: none; border-radius: 8px; cursor: pointer; font: inherit;
+    }
+    .primary { background: #2f6fed; color: #fff; }
+    .ghost { background: #eceef1; }
+    .danger { background: #fde8e8; color: #c0392b; }
+    .post h3 { margin: 0 0 8px; }
+    .post p { white-space: pre-wrap; margin: 0 0 12px; }
+    .post img { max-width: 100%; border-radius: 8px; margin-bottom: 12px; }
+    .meta { font-size: 12px; color: #888; margin-bottom: 8px; }
+    .empty { text-align: center; color: #888; padding: 40px 0; }
+  </style>
+</head>
+<body>
+  <h1>📋 게시판</h1>
+
+  <!-- 작성 / 수정 폼 -->
+  <div class="card">
+    <form id="form">
+      <h2 id="formTitle" style="margin:0">새 글 작성</h2>
+      <input type="hidden" id="editId" />
+
+      <label for="title">제목</label>
+      <input type="text" id="title" required />
+
+      <label for="content">내용</label>
+      <textarea id="content" required></textarea>
+
+      <label for="image">이미지 (선택)</label>
+      <input type="file" id="image" accept="image/*" />
+      <img id="preview" alt="미리보기" />
+
+      <div class="actions">
+        <button type="submit" class="primary" id="submitBtn">등록</button>
+        <button type="button" class="ghost" id="cancelBtn" style="display:none">취소</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- 목록 -->
+  <div id="list"></div>
+
+  <script>
+    const API = "/boards"; // 같은 서버라서 상대경로 + CORS 불필요
+
+    const $ = (id) => document.getElementById(id);
+    const form = $("form");
+    const list = $("list");
+
+    // ---------- R: 목록 ----------
+    async function loadBoards() {
+      const res = await fetch(API);
+      if (!res.ok) return alert("목록 불러오기 실패: " + res.status);
+      const boards = await res.json();
+      boards.sort((a, b) => b.id - a.id); // 최신순
+
+      list.innerHTML = "";
+      if (boards.length === 0) {
+        list.innerHTML = '<div class="card empty">아직 글이 없어요</div>';
+        return;
+      }
+      boards.forEach((b) => list.appendChild(renderBoard(b)));
+    }
+
+    // textContent로 넣어서 XSS 방지
+    function renderBoard(b) {
+      const card = document.createElement("div");
+      card.className = "card post";
+
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      meta.textContent = "#" + b.id;
+
+      const h3 = document.createElement("h3");
+      h3.textContent = b.title;
+
+      card.append(meta, h3);
+
+      if (b.imageUrl) {
+        const img = document.createElement("img");
+        img.src = b.imageUrl;
+        img.alt = b.title;
+        card.appendChild(img);
+      }
+
+      const p = document.createElement("p");
+      p.textContent = b.content;
+
+      const actions = document.createElement("div");
+      actions.className = "actions";
+
+      const editBtn = document.createElement("button");
+      editBtn.className = "ghost";
+      editBtn.textContent = "수정";
+      editBtn.onclick = () => startEdit(b);
+
+      const delBtn = document.createElement("button");
+      delBtn.className = "danger";
+      delBtn.textContent = "삭제";
+      delBtn.onclick = () => deleteBoard(b.id);
+
+      actions.append(editBtn, delBtn);
+      card.append(p, actions);
+      return card;
+    }
+
+    // ---------- C / U: 작성 & 수정 ----------
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const id = $("editId").value;
+
+      const fd = new FormData();
+      fd.append("title", $("title").value);
+      fd.append("content", $("content").value);
+      const file = $("image").files[0];
+      if (file) fd.append("image", file);
+
+      // Content-Type 헤더는 직접 넣지 않기 (브라우저가 boundary 자동 생성)
+      const res = await fetch(id ? `${API}/${id}` : API, {
+        method: id ? "PUT" : "POST",
+        body: fd,
+      });
+
+      if (!res.ok) return alert((id ? "수정" : "등록") + " 실패: " + res.status);
+      resetForm();
+      loadBoards();
+    });
+
+    function startEdit(b) {
+      $("editId").value = b.id;
+      $("title").value = b.title;
+      $("content").value = b.content;
+      $("image").value = "";
+      $("formTitle").textContent = `#${b.id} 수정 중`;
+      $("submitBtn").textContent = "수정 완료";
+      $("cancelBtn").style.display = "inline-block";
+      showPreview(b.imageUrl);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function resetForm() {
+      form.reset();
+      $("editId").value = "";
+      $("formTitle").textContent = "새 글 작성";
+      $("submitBtn").textContent = "등록";
+      $("cancelBtn").style.display = "none";
+      showPreview(null);
+    }
+
+    // ---------- D: 삭제 ----------
+    async function deleteBoard(id) {
+      if (!confirm(`#${id} 글을 삭제할까요?`)) return;
+      const res = await fetch(`${API}/${id}`, { method: "DELETE" });
+      if (!res.ok) return alert("삭제 실패: " + res.status);
+      loadBoards();
+    }
+
+    // ---------- 이미지 미리보기 ----------
+    function showPreview(src) {
+      const img = $("preview");
+      if (src) { img.src = src; img.style.display = "block"; }
+      else { img.removeAttribute("src"); img.style.display = "none"; }
+    }
+
+    $("image").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      showPreview(file ? URL.createObjectURL(file) : null);
+    });
+
+    $("cancelBtn").addEventListener("click", resetForm);
+
+    loadBoards();
+  </script>
+</body>
+</html>
