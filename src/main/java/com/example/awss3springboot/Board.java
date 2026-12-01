@@ -43,4 +43,10 @@ public class Board {
     this.content = content;
     this.imageUrl = imageUrl;
   }
+
+  public void update(String title, String content, String imageUrl){
+    this.title = title;
+    this.content = content;
+    if(imageUrl != null) this.imageUrl = imageUrl;
+  }
 }
